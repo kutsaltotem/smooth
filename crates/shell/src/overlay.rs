@@ -134,6 +134,9 @@ pub enum Slot {
     Bar(Island),
 }
 
+/// How often to ask again for the same strip. Explorer may have its reasons, and asking moves maximised windows.
+const STRIP_TRIES: u8 = 5;
+
 pub struct Overlay {
     pub m: Monitor,
     pub scale: f32,
@@ -156,6 +159,7 @@ pub struct Overlay {
     /// One for each edge with something on it.
     strips: Vec<(Edge, Strip)>,
     strip_at: Option<Instant>,
+    strip_tries: u8,
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
@@ -227,6 +231,7 @@ impl Overlay {
             thumbs_for: vec![],
             strips: vec![],
             strip_at: None,
+            strip_tries: 0,
             bar: vec![],
             carriers: vec![],
             pop: None,
@@ -311,14 +316,20 @@ impl Overlay {
         }
         self.strip_at = Some(Instant::now());
     }
-    /// Re-apply the reserved strip if Explorer dropped it from this screen's work area.
+    /// Reserve again what Explorer dropped from this screen's work area. That happens while it is still busy hiding its
+    /// own taskbar, and asking for the place it already has on its list changes nothing: the strip has to be a new one.
     pub fn check_strip(&mut self, st: &State) {
         if self.strips.is_empty() || self.strip_at.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
             return;
         }
         let height = (layout::STRIP * self.scale).round() as i32;
-        let bare = |w| self.strips.iter().any(|s| smooth_platform::taskbar::strip_uncovered(w, &self.m, s.0 == Edge::Top, height));
-        if smooth_platform::taskbar::work_area(self.m.id).is_some_and(bare) {
+        let Some(work) = smooth_platform::taskbar::work_area(self.m.id) else { return };
+        let there = |e: Edge| !smooth_platform::taskbar::strip_uncovered(work, &self.m, e == Edge::Top, height);
+        if self.strips.iter().all(|s| there(s.0)) {
+            self.strip_tries = 0;
+        } else if self.strip_tries < STRIP_TRIES {
+            self.strip_tries += 1;
+            self.strips.retain(|s| there(s.0));
             self.reserve(st, true);
         }
     }
@@ -335,6 +346,7 @@ impl Overlay {
     pub fn forget_strip(&mut self) {
         self.strips.clear();
         self.strip_at = None;
+        self.strip_tries = 0;
     }
 
     /// Bring everything on this screen in line with the state.
