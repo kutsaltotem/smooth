@@ -26,6 +26,23 @@ choice!(
     PillAt { Bar, Top }
 );
 choice!(
+    /// What a pill on its own at the top looks like. `Notch`: low and as wide as it is told. `Line`: only a stroke, until
+    /// there is news. `Hidden`: nothing but a small mark, and what is behind it stays in reach.
+    PillShape { Island, Notch, Line, Hidden }
+);
+choice!(
+    /// What opens the pill: a click, or the pointer resting on it.
+    PillOpens { Click, Hover }
+);
+choice!(
+    /// How long the pointer has to rest on the pill before it opens, and to be gone before it closes.
+    PillWait { Balanced, Fast, Slow }
+);
+choice!(
+    /// Where the pointer opens the pill: anywhere on it, or only at the very edge of the screen.
+    PillZone { All, Edge }
+);
+choice!(
     /// Where an island stands while the bar uses both ends.
     Stand { Left, Middle, Right }
 );
@@ -78,6 +95,17 @@ impl Size {
             Size::Normal => 1.0,
             Size::Large => 1.14,
             Size::Larger => 1.3,
+        }
+    }
+}
+
+impl PillWait {
+    /// Milliseconds until it opens, and until it closes.
+    pub fn times(self) -> (u64, u64) {
+        match self {
+            PillWait::Fast => (120, 260),
+            PillWait::Balanced => (200, 450),
+            PillWait::Slow => (400, 800),
         }
     }
 }
@@ -213,6 +241,23 @@ pub struct Bar {
     pub reserve_space: bool,
     /// The same for a pill on its own at the top.
     pub pill_space: bool,
+    /// The next four count only for a pill on its own at the top.
+    pub pill_shape: PillShape,
+    /// It hangs on the edge of the screen instead of floating below it.
+    pub pill_join: bool,
+    /// Whether a notch says something while there is no news.
+    pub pill_words: bool,
+    /// How wide a notch is at least.
+    pub pill_width: f32,
+    pub pill_opens: PillOpens,
+    pub pill_wait: PillWait,
+    pub pill_zone: PillZone,
+    /// How far down that edge reaches.
+    pub pill_edge: f32,
+    /// The small mark that is left of a hidden pill.
+    pub pill_mark: bool,
+    /// A pill that is no more than its shape comes out by itself for messages, codes, screenshots and the volume.
+    pub pill_news: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
@@ -246,6 +291,38 @@ impl Bar {
     /// The pill has left the bar. With the bar at the top as well there is nowhere to go.
     pub fn pill_apart(&self) -> bool {
         self.pill == PillAt::Top && self.edge == Edge::Bottom
+    }
+    /// The shape it has where it is now.
+    pub fn shape(&self) -> PillShape {
+        if self.pill_apart() {
+            self.pill_shape
+        } else {
+            PillShape::Island
+        }
+    }
+    /// The pill touches the edge, so its upper corners are square.
+    pub fn joined(&self) -> bool {
+        self.pill_apart() && (self.pill_join || self.pill_shape == PillShape::Hidden)
+    }
+    /// What opens it where it is now: nobody can click on what is not there.
+    pub fn opens(&self) -> PillOpens {
+        if self.shape() == PillShape::Hidden {
+            PillOpens::Hover
+        } else {
+            self.pill_opens
+        }
+    }
+    /// It shows nothing while it is closed, and the pointer opens it, so clicks go to what is behind it.
+    pub fn lets_through(&self) -> bool {
+        matches!(self.shape(), PillShape::Line | PillShape::Hidden) && self.opens() == PillOpens::Hover
+    }
+    /// Whether the pill comes out by itself.
+    pub fn tells(&self) -> bool {
+        self.pill_news || matches!(self.shape(), PillShape::Island) || self.shape() == PillShape::Notch && self.pill_words
+    }
+    /// Where the pointer opens a pill that lets clicks through: how far from the middle, and from the upper edge.
+    pub fn reach(&self) -> (f32, f32) {
+        (self.pill_width / 2.0, if self.pill_zone == PillZone::All { 32.0 } else { self.pill_edge })
     }
     /// The edge of the screen an island hangs on.
     pub fn edge_of(&self, i: Island) -> Edge {
@@ -286,6 +363,10 @@ impl Bar {
 impl Bar {
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
+    pub const PILL_EDGE_MIN: f32 = 2.0;
+    pub const PILL_EDGE_MAX: f32 = 16.0;
+    pub const PILL_WIDTH_MIN: f32 = 96.0;
+    pub const PILL_WIDTH_MAX: f32 = 320.0;
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -412,6 +493,16 @@ impl Default for Bar {
             hide: Hide::Never,
             reserve_space: true,
             pill_space: true,
+            pill_shape: PillShape::Island,
+            pill_join: false,
+            pill_words: true,
+            pill_width: 224.0,
+            pill_opens: PillOpens::Click,
+            pill_wait: PillWait::Balanced,
+            pill_zone: PillZone::All,
+            pill_edge: 4.0,
+            pill_mark: true,
+            pill_news: true,
             icon_size: 26.0,
             magnify: true,
             middle_click_closes: false,
@@ -528,6 +619,8 @@ impl Config {
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
+        self.bar.pill_width = if self.bar.pill_width.is_finite() { self.bar.pill_width.clamp(Bar::PILL_WIDTH_MIN, Bar::PILL_WIDTH_MAX).round() } else { 224.0 };
+        self.bar.pill_edge = if self.bar.pill_edge.is_finite() { self.bar.pill_edge.clamp(Bar::PILL_EDGE_MIN, Bar::PILL_EDGE_MAX).round() } else { 4.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
@@ -579,6 +672,34 @@ mod tests {
         }
         assert_eq!(c.bar.left.iter().filter(|i| **i == Island::Cpu).count(), 1);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn a_hidden_pill_is_opened_by_the_pointer_only() {
+        let mut b = Bar { pill: PillAt::Top, pill_shape: PillShape::Hidden, ..Bar::default() };
+        assert_eq!(b.pill_opens, PillOpens::Click);
+        assert!(b.joined() && b.lets_through() && b.tells());
+        assert_eq!(b.reach(), (112.0, 32.0));
+        b.pill_zone = PillZone::Edge;
+        assert_eq!(b.reach(), (112.0, 4.0));
+        b.pill_news = false;
+        assert!(!b.tells());
+        // Everything else can be clicked, unless the pointer opens it and there is nothing to see.
+        b.pill_shape = PillShape::Line;
+        assert!(!b.joined() && !b.lets_through());
+        b.pill_opens = PillOpens::Hover;
+        assert!(b.lets_through());
+        b.pill_shape = PillShape::Notch;
+        assert!(!b.lets_through() && b.tells());
+        b.pill_words = false;
+        assert!(!b.tells());
+        // In the bar it is what it always was.
+        (b.pill_shape, b.pill, b.pill_opens) = (PillShape::Hidden, PillAt::Bar, PillOpens::Click);
+        assert!(!b.joined() && !b.lets_through() && b.tells());
+        assert_eq!((b.shape(), b.opens()), (PillShape::Island, PillOpens::Click));
+        let mut c = Config::default();
+        (c.bar.pill_edge, c.bar.pill_width) = (99.0, f32::NAN);
+        c.repair();
+        assert_eq!((c.bar.pill_edge, c.bar.pill_width), (16.0, 224.0));
     }
     #[test]
     fn a_pill_at_the_top_has_an_edge_of_its_own() {

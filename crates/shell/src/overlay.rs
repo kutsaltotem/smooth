@@ -9,7 +9,7 @@ use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
-use smooth_core::config::{Arrange, Edge, Island};
+use smooth_core::config::{Arrange, Edge, Island, PillShape};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -403,6 +403,7 @@ impl Overlay {
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
+                    hang(st, *i, &what, &s, motion.bloom())?;
                     s.update(&cx, &what, *r, dirty, spring)?;
                     if opens || held {
                         s.glass.lift(0.0, motion.feedback())?;
@@ -419,6 +420,7 @@ impl Overlay {
                 }
                 None => {
                     let s = Surface::new(&cx, &self.style, size, &what, *r, foot(st.cfg.bar.edge_of(*i)))?;
+                    hang(st, *i, &what, &s, Duration::ZERO)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.side.shows(*i) {
@@ -637,19 +639,24 @@ impl Overlay {
         if self.side != Side::Here && !self.kept_off {
             // A thread at the edge brings the bar back.
             let strip = (2.0 * k).round().max(2.0) as i32;
-            for e in st.cfg.bar.edges() {
+            for e in st.cfg.bar.edges().filter(|e| *e == st.cfg.bar.edge || !st.cfg.bar.lets_through()) {
                 let y = if e == Edge::Bottom { self.m.h - strip } else { 0 };
                 v.push((0, y, self.m.w, y + strip, 0));
             }
         }
-        let resting: Vec<Rect> = self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| self.to_the_edge(st, b.0, b.1.rect)).collect();
+        // A pill that is as good as not there leaves its place to what is behind it.
+        let none = |b: &&(Island, Surface)| b.0 == Island::Pill && matches!(b.1.what, What::Island(_)) && views::bar::through(st);
+        let resting: Vec<Rect> = self.bar.iter().filter(|b| !none(b) && self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| self.to_the_edge(st, b.0, b.1.rect)).collect();
         for r in resting {
             let r = px(r, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
-        for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
+        for s in self.bar.iter().filter(|b| !none(b) && self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
-            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32));
+            let q = (views::radius(&s.what, s.rect.h) * k) as i32;
+            // What hangs on the edge has no round corners there.
+            let up = if s.rect.y <= 0.0 { q } else { 0 };
+            v.push((r.x as i32, r.y as i32 - up, r.right() as i32, r.bottom() as i32, q));
         }
         if v != self.region {
             let bounds = smooth_core::layout::input_bounds(&v, self.m.w, self.m.h);
@@ -984,6 +991,18 @@ impl Drop for Overlay {
         win::destroy(self.input);
         win::destroy(self.show);
     }
+}
+
+/// How the glass of an island is held: a pill can hang on the edge of the screen, or be no more than a stroke.
+fn hang(st: &State, i: Island, what: &What, s: &Surface, time: Duration) -> Result<()> {
+    if i != Island::Pill {
+        return Ok(());
+    }
+    let bar = &st.cfg.bar;
+    let bare = matches!(what, What::Island(_)) && views::bar::bare(st);
+    s.glass.join(bar.joined())?;
+    s.glass.veil(bare && bar.shape() == PillShape::Hidden && !bar.pill_mark, if time.is_zero() || !bare { time / 3 } else { time })?;
+    s.glass.plain(bare && bar.shape() != PillShape::Notch)
 }
 
 #[derive(Debug, PartialEq)]

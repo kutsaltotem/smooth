@@ -46,6 +46,10 @@ pub enum Tick {
     Look,
     Cover,
     Tip,
+    /// The pointer has rested on the pill.
+    PillOpen,
+    /// See whether the pointer is at a pill that lets clicks through.
+    Watch,
     /// The pointer left a preview.
     Unhover,
     /// Nothing has come of what was started.
@@ -190,6 +194,8 @@ pub struct App {
     pub key_used: bool,
     /// The panel was opened by pointing, so it leaves with the pointer and never takes the keyboard.
     pub soft: bool,
+    /// The pointer has been elsewhere since the pill was last open, so it may open it again.
+    pub pill_left: bool,
     /// Whose keyboard it was before a panel took it.
     pub before: isize,
     active: bool,
@@ -303,6 +309,7 @@ impl App {
             focus: None,
             focus_name: String::new(),
             soft: false,
+            pill_left: true,
             before: 0,
             passing: None,
             active: false,
@@ -612,10 +619,18 @@ impl App {
                 for s in &mut self.screens {
                     s.check_strip(&self.st);
                 }
+                self.after(Tick::Watch, 0);
                 self.after(Tick::Look, 2000);
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
+            Tick::PillOpen => self.open_pill(),
+            Tick::Watch => {
+                if self.st.cfg.bar.lets_through() {
+                    let ms = self.watch();
+                    self.after(Tick::Watch, ms);
+                }
+            }
             Tick::Unhover => {
                 if self.soft {
                     self.close(false);
@@ -1318,7 +1333,8 @@ impl App {
         keys::WIN.store(on && g.win_key, Relaxed);
         let alt_tab = !self.run.trial && g.alt_tab;
         keys::ALT_TAB.store(alt_tab, Relaxed);
-        keys::VOLUME.store(on && g.media_keys, Relaxed);
+        // Windows shows the volume where the pill does not.
+        keys::VOLUME.store(on && g.media_keys && self.st.cfg.bar.tells(), Relaxed);
         // The list of Windows does the job when ours has nothing to show.
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
@@ -1548,6 +1564,9 @@ impl App {
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
         let shot = st.shot.is_some_and(|s| s.until > now);
+        if !st.cfg.bar.tells() {
+            return false;
+        }
         st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
@@ -1693,6 +1712,22 @@ impl App {
         self.shown.tip = None;
         self.soft = true;
         self.dirty |= topic::VIEW;
+    }
+    /// The pointer opens what the pill has, and takes it away again when it leaves.
+    pub fn open_pill(&mut self) {
+        let on = match self.hover {
+            _ if crate::views::bar::through(&self.st) => self.over_nothing(),
+            Some((w, Slot::Bar(Island::Pill), _)) => self.screens.iter().position(|s| s.input == w),
+            _ => None,
+        };
+        let at = on.map(|n| &self.screens[n]).and_then(|s| Some((s.m.id, s.island(Island::Pill)?)));
+        if let (Some((m, r)), None, None) = (at, &self.shown.panel, &self.shown.menu) {
+            self.cancel(Tick::Unhover);
+            self.pill_left = false;
+            self.st.monitor = m;
+            self.prepare(&What::Home);
+            self.open_soft(What::Home, m, r);
+        }
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
@@ -2139,7 +2174,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, (c.bar.reserve_space, c.bar.pill_space), c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, (c.bar.reserve_space, c.bar.pill_space, c.bar.tells()), c.bar.hide)
         };
         if g(&was) != g(&now) {
             self.take_over();

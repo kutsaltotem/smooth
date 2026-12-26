@@ -88,6 +88,9 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             _ if p.kind == Island::Pill => bar::pill_height(st),
             _ => bar::H,
         };
+        if apart && p.kind == Island::Pill {
+            return (p.kind, rect(p.x, if cfg.joined() { 0.0 } else { MARGIN }, p.w, h));
+        }
         // Panels grow away from the edge.
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
     };
@@ -106,7 +109,7 @@ pub fn edge_at(st: &State, ctx: Ctx, y: f32) -> Edge {
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
-    let inset = MARGIN + bar::pill_height(st) + gap;
+    let inset = MARGIN + bar::pill_height(st).max(bar::PILL_H) + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
@@ -138,7 +141,7 @@ pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
 mod tests {
     use super::*;
     use smooth_compose::Gfx;
-    use smooth_core::config::PillAt;
+    use smooth_core::config::{PillAt, PillShape};
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
@@ -219,6 +222,46 @@ mod tests {
                         assert!((v.iter().map(|x| x.1.right()).fold(0.0, f32::max) - (w - MARGIN)).abs() <= 1.0);
                     }
                 }
+            }
+        }
+    }
+    #[test]
+    fn a_pill_at_the_top_can_be_a_notch_or_a_line() {
+        let sh = shared();
+        for w in [1920.0, 2560.0, 1080.0] {
+            for join in [false, true] {
+                let (mut ctx, mut st) = screen(w, 1080.0);
+                let y = if join { 0.0 } else { MARGIN };
+                (st.cfg.bar.pill, st.cfg.bar.pill_join) = (PillAt::Top, join);
+                let mut pill = |st: &State, grown| islands(st, &sh, &mut ctx, grown).into_iter().find(|x| x.0 == Island::Pill).unwrap().1;
+                st.cfg.bar.pill_shape = PillShape::Notch;
+                let r = pill(&st, None);
+                assert!((r.cx() - w / 2.0).abs() <= 1.0);
+                assert_eq!((r.y, r.h), (y, bar::NOTCH_H));
+                assert!(r.w >= st.cfg.bar.pill_width);
+                // Without words it is exactly as wide as asked for.
+                (st.cfg.bar.pill_words, st.cfg.bar.pill_width) = (false, 120.0);
+                let r = pill(&st, None);
+                assert_eq!((r.y, r.w, r.h), (y, 120.0, bar::NOTCH_H));
+                st.cfg.bar.pill_shape = PillShape::Line;
+                let r = pill(&st, None);
+                assert_eq!((r.y, r.w, r.h), (y, bar::LINE.0, bar::LINE.1));
+                st.cfg.bar.pill_shape = PillShape::Hidden;
+                let r = pill(&st, None);
+                assert_eq!((r.y, r.w, r.h), (0.0, 34.0, 2.0));
+                assert!(bar::through(&st));
+                // News brings a notch, unless it is not to come out.
+                st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+                assert_eq!(pill(&st, None).h, bar::NOTCH_H);
+                assert!(!bar::through(&st));
+                st.cfg.bar.pill_news = false;
+                assert_eq!(pill(&st, None).h, 2.0);
+                (st.volume_until, st.cfg.bar.pill_shape) = (None, PillShape::Line);
+                // It opens from where it is.
+                assert_eq!(pill(&st, Some((Island::Pill, (456.0, 446.0)))).y, y);
+                // In the row it stays what it was.
+                st.cfg.bar.pill = PillAt::Bar;
+                assert_eq!(pill(&st, None).h, bar::PILL_H);
             }
         }
     }
