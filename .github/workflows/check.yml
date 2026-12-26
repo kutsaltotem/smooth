@@ -1,0 +1,65 @@
+# Temporary: runs the checks of CONTRIBUTING.md on Windows for two branches, and draws the pictures.
+name: windows-check
+on:
+  push:
+    branches: [windows-check]
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        branch: [main, keep-the-strip, pill-at-the-top]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.branch }}
+      - run: rustup update stable --no-self-update && rustup default stable && rustup component add rustfmt clippy
+      - run: mkdir -p out && git log -1 --format=%H > out/commit.txt
+      - run: (cargo fmt --all --check && echo "fmt ok" || echo "fmt FAILED") 2>&1 | tail -20 | tee out/fmt.txt
+      - run: (RUSTFLAGS=-Dwarnings cargo clippy --workspace --all-targets --locked && echo "clippy ok" || echo "clippy FAILED") 2>&1 | tail -30 | tee out/clippy.txt
+      - run: (cargo test --workspace --locked --no-fail-fast && echo "tests ok" || echo "tests FAILED") 2>&1 | grep -E "test result|FAILED|failed|panicked|tests ok" | tee out/tests.txt
+      - run: cargo build --locked -p smooth-shell --profile fast
+      - name: Pictures
+        if: matrix.branch == 'pill-at-the-top'
+        run: |
+          s=target/fast/smooth.exe
+          for v in bar-island bar-notch bar-line bar-hidden; do $s --render $v out/$v.png 2>> out/fit.txt; $s --render $v out/$v-light.png light 2>/dev/null; done
+          for v in island notch line hidden; do for l in en de ru tr fr es it pt pl cs hu vi; do echo "== $v $l" >> out/fit.txt; $s --render settings-bar-$v out/set-$v-$l.png $l 2>> out/fit.txt; done; $s --render settings-bar-$v out/set-$v-light.png light 2>/dev/null; done
+      - name: Processor time at rest
+        continue-on-error: true
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path target/fast/smooth.exe).Path
+          $sets = @{ default = '' }
+          if ('${{ matrix.branch }}' -eq 'pill-at-the-top') { $sets['hidden'] = "[bar]`npill = `"top`"`npill_shape = `"hidden`"`n" }
+          foreach ($k in $sets.Keys) {
+            $d = Join-Path $env:RUNNER_TEMP "home-$k"; New-Item -ItemType Directory -Force $d | Out-Null
+            Set-Content -NoNewline -Path "$d/config.toml" -Value $sets[$k]
+            $env:SMOOTH_HOME = $d
+            $p = Start-Process $exe -ArgumentList '--try' -PassThru
+            Start-Sleep 25
+            foreach ($i in 1..3) {
+              $p.Refresh(); if ($p.HasExited) { "$k ended with $($p.ExitCode)" | Add-Content out/idle.txt; break }
+              $a = $p.TotalProcessorTime.TotalMilliseconds; Start-Sleep 20; $p.Refresh()
+              "$k $([math]::Round($p.TotalProcessorTime.TotalMilliseconds - $a)) ms in 20 s" | Add-Content out/idle.txt
+            }
+            if (Test-Path "$d/crash.txt") { Get-Content "$d/crash.txt" | Add-Content out/idle.txt }
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          }
+          Get-Content out/idle.txt
+      - name: Keep the results
+        if: always()
+        run: |
+          b=windows-check-${{ matrix.branch }}
+          cp -r out "$RUNNER_TEMP/out"; cd "$RUNNER_TEMP/out"
+          git init -q -b "$b" .; git config user.name github-actions; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A; git commit -qm "Results of ${{ matrix.branch }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "$b"
