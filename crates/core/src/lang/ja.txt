@@ -292,6 +292,16 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = 画面での位置
 Bottom = 下
 Top = 上
+Arrangement = 並べ方
+Together = まとめる
+At both ends = 両端
+Left = 左
+Middle = 中央
+Right = 右
+In the bar = バーの中
+Alone at the top = 上に単独
+Keep space for the pill = ピルの場所を空ける
+Maximised windows begin below it = 最大化したウィンドウはその下から始まります
 On every screen = すべての画面に表示
 Open apps = 開いているアプリ
 On the bar of each screen = 各画面のバーに表示

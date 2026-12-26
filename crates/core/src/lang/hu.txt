@@ -290,6 +290,16 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Hely a képernyőn
 Bottom = Alul
 Top = Felül
+Arrangement = Elrendezés
+Together = Együtt
+At both ends = Mindkét végén
+Left = Balra
+Middle = Középen
+Right = Jobbra
+In the bar = A sávban
+Alone at the top = Egyedül felül
+Keep space for the pill = Hely fenntartása a pirulának
+Maximised windows begin below it = A teljes méretű ablakok alatta kezdődnek
 On every screen = Minden képernyőn
 Open apps = Nyitott alkalmazások
 On the bar of each screen = Minden képernyő sávján

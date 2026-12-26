@@ -8,10 +8,10 @@ use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::{Bar, Island};
+use smooth_core::config::{Arrange, Bar, Island, Stand};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
-use smooth_core::layout::{drop_index, move_item};
+use smooth_core::layout::{drop_index, move_item, nearest_group};
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, taskbar, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -93,8 +93,8 @@ impl App {
         if !self.at_edge(&self.screens[n]) {
             return;
         }
-        let x = self.screens[n].point(self.last.0 - self.screens[n].m.x, 0).0;
-        self.screens[n].touched(&self.st, self.motion, x);
+        let at = self.screens[n].desktop_point(self.last.0, self.last.1);
+        self.screens[n].touched(self.motion, at);
         self.after(Tick::Reveal, 30);
     }
     fn moved(&mut self, h: isize, sx: i32, sy: i32) {
@@ -150,7 +150,7 @@ impl App {
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
                         let (place, px, py) = (*place, *px, *py);
                         let Some((Act::Window(win), r)) = self.screens[n].spot(Slot::Pop, place).map(|(s, r)| (s.act.clone(), r)) else { return };
-                        let home = self.screens[n].nest(&self.st).unwrap_or_default();
+                        let home = self.screens[n].nest().unwrap_or_default();
                         self.feel(n, Slot::Pop, place, None);
                         self.close(false);
                         self.point(n, None);
@@ -592,14 +592,30 @@ impl App {
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
         self.shown.held = Some((i, x));
         self.dirty |= topic::VIEW;
-        // The first island to the right of the pointer comes after it.
-        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
+        let cfg = &self.st.cfg.bar;
+        // A pill on its own is not one of the bar.
+        let (bar, width) = (&self.screens[n].bar, self.screens[n].ctx.w);
+        let others = || bar.iter().filter(move |b| b.0 != i && !(b.0 == Island::Pill && cfg.pill_apart()));
+        let mut stand = cfg.stand(i);
+        if cfg.arrange == Arrange::Ends {
+            const ALL: [Stand; 3] = [Stand::Left, Stand::Middle, Stand::Right];
+            let span = |to: Stand| others().filter(|b| cfg.stand(b.0) == to).map(|b| (b.1.rect.x, b.1.rect.right())).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
+            stand = ALL[nearest_group(ALL.map(span), x, width)];
+        }
+        // The first island of its group to the right of the pointer comes after it.
+        let same = |b: Island| cfg.arrange == Arrange::Together || cfg.stand(b) == stand;
+        let next = others().filter(|b| same(b.0) && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
         let mut order = self.st.cfg.bar.order.clone();
         order.retain(|o| *o != i);
         let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());
         order.insert(at, i);
-        if order != self.st.cfg.bar.order {
-            self.set(|c| c.bar.order = order);
+        if order != self.st.cfg.bar.order || stand != self.st.cfg.bar.stand(i) {
+            self.set(|c| {
+                c.bar.order = order;
+                if stand != c.bar.stand(i) {
+                    c.bar.put(i, stand);
+                }
+            });
         }
     }
 

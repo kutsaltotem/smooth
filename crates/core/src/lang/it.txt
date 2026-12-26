@@ -289,6 +289,16 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Posizione sullo schermo
 Bottom = In basso
 Top = In alto
+Arrangement = Disposizione
+Together = Insieme
+At both ends = Alle due estremità
+Left = Sinistra
+Middle = Centro
+Right = Destra
+In the bar = Nella barra
+Alone at the top = Da sola in alto
+Keep space for the pill = Riserva spazio per la pillola
+Maximised windows begin below it = Le finestre ingrandite iniziano sotto
 On every screen = Su ogni schermo
 Open apps = App aperte
 On the bar of each screen = Sulla barra di ogni schermo

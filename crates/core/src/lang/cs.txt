@@ -290,6 +290,16 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Umístění na obrazovce
 Bottom = Dole
 Top = Nahoře
+Arrangement = Uspořádání
+Together = Pohromadě
+At both ends = Na obou koncích
+Left = Vlevo
+Middle = Uprostřed
+Right = Vpravo
+In the bar = V liště
+Alone at the top = Sama nahoře
+Keep space for the pill = Vyhradit místo pro pilulku
+Maximised windows begin below it = Maximalizovaná okna začínají pod ní
 On every screen = Na každé obrazovce
 Open apps = Otevřené aplikace
 On the bar of each screen = Na liště každé obrazovky

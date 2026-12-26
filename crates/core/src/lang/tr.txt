@@ -292,6 +292,16 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Ekrandaki konum
 Bottom = Alt
 Top = Üst
+Arrangement = Dizilim
+Together = Bir arada
+At both ends = İki uçta
+Left = Sol
+Middle = Orta
+Right = Sağ
+In the bar = Çubukta
+Alone at the top = Üstte tek başına
+Keep space for the pill = Kapsül için yer ayır
+Maximised windows begin below it = Ekranı kaplayan pencereler altından başlar
 On every screen = Tüm ekranlarda göster
 Open apps = Açık uygulamalar
 On the bar of each screen = Her ekranın çubuğunda

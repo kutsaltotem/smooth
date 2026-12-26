@@ -34,6 +34,8 @@ Each monitor has a pair of windows covering all of it:
 
 One pair per screen, however many islands there are, is what makes a pill able to grow into a panel without any window being
 resized. With *Floating panels* enabled, the same pair draws the panel separately and leaves the islands in place.
+A pill on its own at the top (`bar.pill`) lives in the same pair, only its edge is another: `Bar::edge_of` says which. A window can
+reserve only one strip of the screen, so the showing window keeps the one for the bar and the input window the one for the pill.
 Neither window ever takes part in Alt+Tab, Win+Tab or “show desktop”.
 
 Above the painted content come live window pictures from the window manager (`compose/thumbs.rs`).

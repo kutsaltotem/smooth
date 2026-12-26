@@ -292,6 +292,16 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = 屏幕位置
 Bottom = 底部
 Top = 顶部
+Arrangement = 排列方式
+Together = 集中
+At both ends = 两端
+Left = 左
+Middle = 中
+Right = 右
+In the bar = 在栏中
+Alone at the top = 单独在顶部
+Keep space for the pill = 为胶囊保留空间
+Maximised windows begin below it = 最大化的窗口从其下方开始
 On every screen = 在所有显示器上显示
 Open apps = 已打开的应用
 On the bar of each screen = 在各屏幕的栏上显示

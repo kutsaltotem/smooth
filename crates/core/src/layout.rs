@@ -1,4 +1,4 @@
-//! Where the islands go: side by side, the whole row in the middle of the screen.
+//! Where the islands go: side by side, the whole row in the middle of the screen, or in groups at both ends and in the middle.
 
 use crate::{rect, Rect};
 
@@ -51,6 +51,70 @@ pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, w
         x += p.w + gap;
     }
     out
+}
+
+/// Three groups of islands: from the left end on, around the middle of the screen, and up to the right end. The middle one
+/// steps aside when an end needs its place; what does not fit at all is one row.
+pub fn spread<K: Copy>([left, mid, right]: [&[Item<K>]; 3], width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
+    let taken = |v: &[Item<K>]| v.iter().map(|i| i.w + gap).sum::<f32>();
+    let (l, m, r) = (taken(left), taken(mid), taken(right));
+    if l + m + r - gap > width - margin * 2.0 {
+        return row(&[left, mid, right].concat(), width, gap);
+    }
+    // Where the middle may begin: after the left group, and so that the right one still has its place.
+    let (first, last) = (margin + l, width - margin + gap - r - m);
+    let from = [margin, ((width - m + gap) / 2.0).round().min(last).max(first), width - margin + gap - r];
+    let mut out = Vec::with_capacity(left.len() + mid.len() + right.len());
+    for (group, mut x) in [left, mid, right].into_iter().zip(from) {
+        for i in group {
+            out.push(Placed { kind: i.kind, x, w: i.w });
+            x += i.w + gap;
+        }
+    }
+    out
+}
+
+/// Like `grow`, for islands with free space between them: only those in the way move, and as little as they have to.
+pub fn grow_apart<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
+    let Some(at) = row.iter().position(|p| p.kind == who) else { return row.to_vec() };
+    let old = row[at];
+    let taken = |v: &[Placed<K>]| v.iter().map(|p| p.w + gap).sum::<f32>();
+    // With room for everybody nobody has to leave.
+    let (mut first, mut last) = (margin + taken(&row[..at]), width - margin - taken(&row[at + 1..]) - w);
+    if first > last {
+        (first, last) = (margin, (width - margin - w).max(margin));
+    }
+    let new = Placed { x: (old.x + (old.w - w) * hold).round().clamp(first, last), w, ..old };
+    let mut out = vec![new];
+    let mut end = new.x - gap;
+    for p in row[..at].iter().rev() {
+        let x = p.x.min(end - p.w);
+        if x < margin {
+            break;
+        }
+        out.insert(0, Placed { x, ..*p });
+        end = x - gap;
+    }
+    let mut start = new.x + new.w + gap;
+    for p in &row[at + 1..] {
+        let x = p.x.max(start);
+        if x + p.w > width - margin {
+            break;
+        }
+        out.push(Placed { x, ..*p });
+        start = x + p.w + gap;
+    }
+    out
+}
+
+/// Which of the three groups something dropped at `x` joins: the nearest. `spans` says from where to where each of them
+/// goes; an empty one is as far away as the place it would have.
+pub fn nearest_group(spans: [Option<(f32, f32)>; 3], x: f32, width: f32) -> usize {
+    let far = |i: usize| {
+        let (from, to) = spans[i].unwrap_or([(0.0, 0.0), (width / 2.0, width / 2.0), (width, width)][i]);
+        (from - x).max(x - to).max(0.0)
+    };
+    (0..3).min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap_or(1)
 }
 
 /// How many apps fit. With overflow one slot goes to the "more" button.
@@ -137,6 +201,72 @@ mod tests {
             assert!(even(&p) && p.len() == items.len(), "{p:?}");
             assert!((p[0].x - (1920.0 - last.x - last.w)).abs() <= 1.0, "{p:?}");
         }
+    }
+    fn at(v: &[Placed<char>]) -> Vec<(char, f32)> {
+        v.iter().map(|p| (p.kind, p.x)).collect()
+    }
+    #[test]
+    fn groups_stand_at_both_ends_and_in_the_middle() {
+        let (s, p, a, c) = (it('s', 200.0), it('p', 200.0), it('a', 400.0), it('c', 100.0));
+        let v = spread([&[s, c], &[a], &[p]], 2560.0, 8.0, 8.0);
+        assert_eq!(at(&v), [('s', 8.0), ('c', 216.0), ('a', 1080.0), ('p', 2352.0)]);
+        // Both ends keep the same distance to the edge, and the middle is the middle whatever stands beside it.
+        assert_eq!(v[3].x + v[3].w, 2552.0);
+        let v = spread([&[], &[p, a], &[]], 2560.0, 8.0, 8.0);
+        assert_eq!((v[0].x, 2560.0 - v[1].x - v[1].w), (976.0, 976.0));
+        assert_eq!(at(&spread([&[s], &[], &[p, c]], 1000.0, 8.0, 8.0)), [('s', 8.0), ('p', 684.0), ('c', 892.0)]);
+        assert!(spread::<char>([&[], &[], &[]], 1000.0, 8.0, 8.0).is_empty());
+    }
+    #[test]
+    fn the_middle_steps_aside_for_an_end() {
+        let (s, a) = (it('s', 500.0), it('a', 300.0));
+        assert_eq!(at(&spread([&[s], &[a], &[]], 1000.0, 8.0, 8.0)), [('s', 8.0), ('a', 516.0)]);
+        assert_eq!(at(&spread([&[], &[a], &[s]], 1000.0, 8.0, 8.0)), [('a', 184.0), ('s', 492.0)]);
+        // Exactly full, and one more unit than there is.
+        let v = spread([&[s], &[a], &[it('p', 168.0)]], 1000.0, 8.0, 8.0);
+        assert!(even(&v) && v[0].x == 8.0 && v[2].x + v[2].w == 992.0, "{v:?}");
+        let v = spread([&[s], &[a], &[it('p', 169.0)]], 1000.0, 8.0, 8.0);
+        assert!(even(&v) && v.len() == 3, "too full: one row, {v:?}");
+    }
+    #[test]
+    fn groups_never_overlap_and_stay_on_the_screen() {
+        for width in [1080.0, 1366.0, 1920.0, 2560.0] {
+            for n in 0..64u32 {
+                let w = |k: u32| 40.0 + (n * 37 + k * 53) as f32 % 190.0;
+                let (l, m, r) = ([it('a', w(1)), it('b', w(2))], [it('c', w(3))], [it('d', w(4)), it('e', w(5))]);
+                let v = spread([&l[..(n % 3) as usize], &m, &r[..(n / 3 % 3) as usize]], width, 8.0, 8.0);
+                for who in v.iter().map(|p| p.kind) {
+                    for (big, hold) in [(None, 0.0), (Some(384.0), 0.0), (Some(456.0), 0.5), (Some(640.0), 1.0)] {
+                        let g = big.map_or(v.clone(), |b| grow_apart(&v, who, b, hold, width, 8.0, 8.0));
+                        assert!(g.iter().any(|p| p.kind == who));
+                        assert!(g.windows(2).all(|p| p[0].x + p[0].w + 8.0 <= p[1].x + 0.01), "{g:?} on {width}");
+                        assert!(g[0].x >= 8.0 && g.last().unwrap().x + g.last().unwrap().w <= width - 8.0, "{g:?} on {width}");
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn a_panel_at_an_end_moves_only_who_is_in_its_way() {
+        let r = spread([&[it('s', 200.0)], &[it('a', 400.0)], &[it('p', 200.0)]], 2560.0, 8.0, 8.0);
+        let p = grow_apart(&r, 'p', 384.0, 1.0, 2560.0, 8.0, 8.0);
+        assert_eq!((p[0], p[1], p[2].x + p[2].w), (r[0], r[1], 2552.0), "it grows into the free space");
+        let p = grow_apart(&r, 's', 384.0, 0.0, 2560.0, 8.0, 8.0);
+        assert_eq!((p[0].x, p[1], p[2]), (8.0, r[1], r[2]));
+        let p = grow_apart(&r, 's', 1200.0, 0.0, 2560.0, 8.0, 8.0);
+        assert_eq!((p[0].x, p[1].x, p[2]), (8.0, 1216.0, r[2]), "the middle gives way, the other end stays");
+        assert_eq!(grow_apart(&r, 'x', 900.0, 0.5, 2560.0, 8.0, 8.0), r, "nobody of that name");
+    }
+    #[test]
+    fn a_dropped_island_joins_the_nearest_group() {
+        let spans = [Some((8.0, 500.0)), Some((1100.0, 1460.0)), Some((2200.0, 2552.0))];
+        for (x, group) in [(0.0, 0), (300.0, 0), (790.0, 0), (810.0, 1), (1280.0, 1), (1800.0, 1), (1840.0, 2), (2560.0, 2)] {
+            assert_eq!(nearest_group(spans, x, 2560.0), group, "{x}");
+        }
+        // An end with nothing at it can still be reached.
+        assert_eq!(nearest_group([None, Some((800.0, 1760.0)), None], 300.0, 2560.0), 0);
+        assert_eq!(nearest_group([None, Some((800.0, 1760.0)), None], 700.0, 2560.0), 1);
+        assert_eq!(nearest_group([None, Some((800.0, 1760.0)), None], 2300.0, 2560.0), 2);
     }
     #[test]
     fn neighbours_step_back_from_the_one_that_grows() {

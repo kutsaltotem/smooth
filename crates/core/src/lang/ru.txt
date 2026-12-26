@@ -289,6 +289,16 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Положение на экране
 Bottom = Снизу
 Top = Сверху
+Arrangement = Расположение
+Together = Вместе
+At both ends = По краям
+Left = Слева
+Middle = В центре
+Right = Справа
+In the bar = На панели
+Alone at the top = Отдельно сверху
+Keep space for the pill = Оставлять место для капсулы
+Maximised windows begin below it = Развёрнутые окна начинаются под ней
 On every screen = На каждом экране
 Open apps = Открытые приложения
 On the bar of each screen = На панели каждого экрана

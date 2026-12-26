@@ -240,6 +240,10 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            if cfg.bar.edge == Edge::Bottom {
+                l.pick(tr("Pill"), "", picks!(cfg.bar.pill, bar.pill; tr("In the bar") => PillAt::Bar, tr("Alone at the top") => PillAt::Top));
+            }
+            l.pick(tr("Arrangement"), "", picks!(cfg.bar.arrange, bar.arrange; tr("Together") => Arrange::Together, tr("At both ends") => Arrange::Ends));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
                 l.pick(
@@ -255,7 +259,12 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
             );
             match cfg.bar.hide {
-                Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
+                Hide::Never => {
+                    l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true);
+                    if cfg.bar.reserve_space && cfg.bar.pill_apart() {
+                        l.toggle(tr("Keep space for the pill"), tr("Maximised windows begin below it"), cfg.bar.pill_space, |c| c.bar.pill_space ^= true);
+                    }
+                }
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
@@ -265,6 +274,14 @@ fn rows(l: &mut List, p: Page) {
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
+            }
+            if cfg.bar.arrange == Arrange::Ends {
+                l.section(tr("Arrangement"));
+                for i in cfg.bar.order.iter().copied().filter(|i| !(*i == Island::Pill && cfg.bar.pill_apart())) {
+                    let to = |s: Stand| (cfg.bar.stand(i) == s, Rc::new(move |c: &mut Config| c.bar.put(i, s)) as Change);
+                    let [a, b, c] = [Stand::Left, Stand::Middle, Stand::Right].map(to);
+                    l.pick(island_name(i), "", &[(tr("Left"), a.0, a.1), (tr("Middle"), b.0, b.1), (tr("Right"), c.0, c.1)]);
+                }
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));

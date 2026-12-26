@@ -290,6 +290,16 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Position à l'écran
 Bottom = Bas
 Top = Haut
+Arrangement = Disposition
+Together = Ensemble
+At both ends = Aux deux extrémités
+Left = Gauche
+Middle = Milieu
+Right = Droite
+In the bar = Dans la barre
+Alone at the top = Seule en haut
+Keep space for the pill = Réserver de la place pour la pilule
+Maximised windows begin below it = Les fenêtres agrandies commencent en dessous
 On every screen = Sur tous les écrans
 Open apps = Applications ouvertes
 On the bar of each screen = Sur la barre de chaque écran

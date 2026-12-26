@@ -17,6 +17,19 @@ macro_rules! choice {
 
 choice!(Edge { Bottom, Top });
 choice!(
+    /// How the islands share the edge. `Together`: one row in the middle. `Ends`: some at the left end, some at the right
+    /// one, the rest in the middle; `left` and `right` say which.
+    Arrange { Together, Ends }
+);
+choice!(
+    /// Where the pill is: in the bar, or on its own in the middle of the top edge while the bar is at the bottom.
+    PillAt { Bar, Top }
+);
+choice!(
+    /// Where an island stands while the bar uses both ends.
+    Stand { Left, Middle, Right }
+);
+choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
     AppsOn { Everywhere, MainAndOwn, Own }
@@ -184,6 +197,11 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    pub arrange: Arrange,
+    /// Who stands at the two ends, with `Arrange::Ends`. Within a group `order` counts.
+    pub left: Vec<Island>,
+    pub right: Vec<Island>,
+    pub pill: PillAt,
     pub order: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
@@ -193,6 +211,8 @@ pub struct Bar {
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
+    /// The same for a pill on its own at the top.
+    pub pill_space: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
@@ -219,6 +239,47 @@ impl Bar {
                 self.order.insert(at, Island::Tray);
             }
         }
+    }
+}
+
+impl Bar {
+    /// The pill has left the bar. With the bar at the top as well there is nowhere to go.
+    pub fn pill_apart(&self) -> bool {
+        self.pill == PillAt::Top && self.edge == Edge::Bottom
+    }
+    /// The edge of the screen an island hangs on.
+    pub fn edge_of(&self, i: Island) -> Edge {
+        if i == Island::Pill && self.pill_apart() {
+            Edge::Top
+        } else {
+            self.edge
+        }
+    }
+    /// All edges with something on them.
+    pub fn edges(&self) -> impl Iterator<Item = Edge> {
+        [Some(self.edge), self.pill_apart().then_some(Edge::Top)].into_iter().flatten()
+    }
+    pub fn stand(&self, i: Island) -> Stand {
+        if self.left.contains(&i) {
+            Stand::Left
+        } else if self.right.contains(&i) {
+            Stand::Right
+        } else {
+            Stand::Middle
+        }
+    }
+    pub fn put(&mut self, i: Island, to: Stand) {
+        self.left.retain(|x| *x != i);
+        self.right.retain(|x| *x != i);
+        match to {
+            Stand::Left => self.left.push(i),
+            Stand::Middle => {}
+            Stand::Right => self.right.push(i),
+        }
+    }
+    /// Start grows out of the pill only where the pill is next to the apps with its button.
+    pub fn pill_by_apps(&self) -> bool {
+        !self.pill_apart() && (self.arrange == Arrange::Together || self.stand(Island::Pill) == self.stand(Island::Apps))
     }
 }
 
@@ -340,12 +401,17 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            arrange: Arrange::Together,
+            left: vec![Disk, Memory, Cpu, Network, Github, ScreenTime, Wallpaper],
+            right: vec![Ai, Tray, Status, ShowDesktop],
+            pill: PillAt::Bar,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
             hide: Hide::Never,
             reserve_space: true,
+            pill_space: true,
             icon_size: 26.0,
             magnify: true,
             middle_click_closes: false,
@@ -455,6 +521,11 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        // One place for each: the left end wins.
+        let mut seen = std::collections::HashSet::new();
+        for v in [&mut self.bar.left, &mut self.bar.right] {
+            v.retain(|i| seen.insert(*i));
+        }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
@@ -488,6 +559,40 @@ mod tests {
         let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert!(saved.bar.middle_click_closes);
         assert!(!saved.bar.magnify);
+    }
+
+    #[test]
+    fn who_never_touched_the_arrangement_keeps_the_row() {
+        let b = Config::parse("[bar]\nmagnify = false").bar;
+        assert_eq!((b.arrange, b.pill, b.pill_apart(), b.pill_by_apps()), (Arrange::Together, PillAt::Bar, false, true));
+        assert!(Island::ALL.iter().all(|i| b.edge_of(*i) == Edge::Bottom));
+        assert_eq!(b.edges().collect::<Vec<_>>(), [Edge::Bottom]);
+    }
+    #[test]
+    fn islands_stand_where_they_were_put() {
+        let mut c = Config::parse("[bar]\narrange = \"ends\"\npill = \"top\"\nleft = [\"apps\", \"cpu\", \"cpu\"]\nright = [\"cpu\", \"status\"]\n");
+        assert_eq!((&c.bar.left[..], &c.bar.right[..]), (&[Island::Apps, Island::Cpu][..], &[Island::Status][..]), "one place for each");
+        assert_eq!([Island::Cpu, Island::Status, Island::Ai].map(|i| c.bar.stand(i)), [Stand::Left, Stand::Right, Stand::Middle]);
+        for to in [Stand::Right, Stand::Middle, Stand::Left, Stand::Left] {
+            c.bar.put(Island::Cpu, to);
+            assert_eq!(c.bar.stand(Island::Cpu), to);
+        }
+        assert_eq!(c.bar.left.iter().filter(|i| **i == Island::Cpu).count(), 1);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn a_pill_at_the_top_has_an_edge_of_its_own() {
+        let mut b = Bar { pill: PillAt::Top, ..Default::default() };
+        assert_eq!((b.edge_of(Island::Pill), b.edge_of(Island::Apps)), (Edge::Top, Edge::Bottom));
+        assert_eq!(b.edges().collect::<Vec<_>>(), [Edge::Bottom, Edge::Top]);
+        assert!(!b.pill_by_apps());
+        // With everything at the top it is one of the bar again.
+        b.edge = Edge::Top;
+        assert!(!b.pill_apart() && b.edges().eq([Edge::Top]));
+        b.arrange = Arrange::Ends;
+        assert!(b.pill_by_apps());
+        b.put(Island::Apps, Stand::Left);
+        assert!(!b.pill_by_apps());
     }
 
     #[test]

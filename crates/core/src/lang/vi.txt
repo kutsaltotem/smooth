@@ -293,6 +293,16 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Vị trí trên màn hình
 Bottom = Dưới cùng
 Top = Trên cùng
+Arrangement = Cách sắp xếp
+Together = Cùng nhau
+At both ends = Ở hai đầu
+Left = Trái
+Middle = Giữa
+Right = Phải
+In the bar = Trong thanh
+Alone at the top = Riêng ở phía trên
+Keep space for the pill = Chừa chỗ cho nút trung tâm
+Maximised windows begin below it = Cửa sổ phóng to bắt đầu bên dưới
 On every screen = Trên mọi màn hình
 Open apps = Ứng dụng đang mở
 On the bar of each screen = Trên thanh của mỗi màn hình
